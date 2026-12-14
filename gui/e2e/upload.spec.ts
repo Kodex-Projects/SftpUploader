@@ -77,6 +77,8 @@ test("help tips sit a little apart from their text and stay inside the window", 
   const gap = (await marker.boundingBox())!.x - ((await label.boundingBox())!.x + (await label.boundingBox())!.width);
   expect(gap).toBeGreaterThanOrEqual(3);
 
+  // Every tip, those under the collapsed "More settings" too.
+  await page.getByText("More settings", { exact: true }).click();
   const nav = (await page.getByRole("navigation").boundingBox())!;
   for (let i = 0; i < (await tips.count()); i++) {
     const tip = tips.nth(i);
