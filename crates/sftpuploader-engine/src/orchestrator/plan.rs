@@ -248,7 +248,7 @@ impl Run {
         name: &str,
         remote_dir: &str,
         source: &dyn Source,
-        files: &[SourceFile],
+        files: &[&SourceFile],
         wanted: &(dyn Fn(&str) -> bool + Sync),
     ) -> Step<(Vec<Plan>, HashMap<String, FileState>)> {
         let Some(state) = &self.ctx.state else {
@@ -264,21 +264,30 @@ impl Run {
             .await
             .unwrap_or_else(|e| Err(StateError::Database(e.to_string())))
         };
-        let known: HashMap<String, FileState> = loaded.unwrap_or_else(|e| {
+        let mut known: HashMap<String, FileState> = loaded.unwrap_or_else(|e| {
             self.warn(Some(name), format!("{e}; uploading every file"));
             HashMap::new()
         });
 
         let rehash_all = self.config.upload.rehash_all;
         let mut plans = Vec::with_capacity(files.len());
-        for file in files {
+        for &file in files {
             self.check_cancelled()?;
-            let plan = match known.get(&file.relative_path) {
-                Some(stored) if stored.kind == StoredKind::File && stored.size == file.size => {
+            // Nothing after the plan needs a plain file's stored state, so
+            // it moves out of `known`: a Skip's Manifest node takes over its
+            // path and hash instead of copying them.
+            let stored = match known.get(&file.relative_path) {
+                Some(stored) if stored.kind == StoredKind::File => {
+                    known.remove_entry(&file.relative_path)
+                }
+                _ => None,
+            };
+            let plan = match stored {
+                Some((path, stored)) if stored.size == file.size => {
                     if stored.modified == Some(file.modified) && !rehash_all {
-                        Plan::Skip(stored_node(file, stored))
+                        Plan::Skip(into_node(path, stored))
                     } else if self
-                        .same_content(name, source, file, stored, !wanted(&file.relative_path))
+                        .same_content(name, source, file, &stored, !wanted(&file.relative_path))
                         .await
                     {
                         state.record_file(
@@ -288,7 +297,7 @@ impl Run {
                                 ..stored.clone()
                             },
                         );
-                        Plan::Skip(stored_node(file, stored))
+                        Plan::Skip(into_node(path, stored))
                     } else {
                         Plan::Upload
                     }
@@ -297,6 +306,8 @@ impl Run {
             };
             plans.push(plan);
         }
+        // What is left (Archives, held-back and Moved Away files) is small.
+        known.shrink_to_fit();
         Ok((plans, known))
     }
 
@@ -462,6 +473,13 @@ fn plan_files(files: &[SourceFile]) -> Vec<PlanFile> {
             size: f.size,
         })
         .collect()
+}
+
+/// [`stored_node`], taking over the stored path and hash.
+fn into_node(path: String, stored: FileState) -> ManifestNode {
+    let mut node = ManifestNode::file(path, stored.size, stored.sha256);
+    node.direct_upload = stored.direct_upload;
+    node
 }
 
 /// The Manifest node of a file skipped as already delivered.

@@ -33,8 +33,8 @@ use sftpuploader_core::restore::{RestoreEvent, RestoreReport, RestoreRequest};
 use crate::history::{RunFileRow, RunSummary};
 use crate::hub::{AppError, AppErrorCode, AttachedRun, ConnectionTest, RunHub, RunSink, StartRun};
 use crate::settings::{
-    DiagnosticsPreview, PatternCheck, ProfileFolder, ProfileView, SaveOutcome, SecretView,
-    Settings, SettingsEdit, SettingsView,
+    DataDirCreated, DiagnosticsPreview, PatternCheck, ProfileFolder, ProfileView, SaveOutcome,
+    SecretView, Settings, SettingsEdit, SettingsView,
 };
 use crate::view::{AppInfo, UploadView};
 
@@ -255,6 +255,14 @@ async fn save_settings(
     blocking(move || settings.save(edits)).await
 }
 
+/// Creates the Data Directory (and a default Machine Config in it): the
+/// app's `--init-data-dir`.
+#[tauri::command]
+async fn init_data_dir(settings: State<'_, Arc<Settings>>) -> Result<DataDirCreated, AppError> {
+    let settings = settings.inner().clone();
+    blocking(move || settings.init_data_dir()).await
+}
+
 /// The rule editor's live pattern check: counts only, never file names.
 #[tauri::command]
 async fn test_pattern(
@@ -417,6 +425,7 @@ pub fn specta_builder() -> tauri_specta::Builder<tauri::Wry> {
             settings_view,
             validate_settings,
             save_settings,
+            init_data_dir,
             test_pattern,
             test_connection,
             list_profiles,
@@ -506,6 +515,11 @@ pub fn run() {
     let (secrets, _) = LayeredSecrets::from_process();
     let (logs, log_dir) = install_logging(&inputs, &secrets);
     let settings = Arc::new(Settings::new(inputs.clone(), secrets, logs, log_dir));
+    match settings.ensure_machine_config() {
+        Ok(Some(path)) => tracing::info!("created the Machine Config {}", path.display()),
+        Ok(None) => {}
+        Err(e) => tracing::warn!("{e}"),
+    }
     let hub = RunHub::new(production_deps(), inputs);
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())

@@ -38,9 +38,17 @@
     "shortDescription": "Upload checked files and Archives to an SFTP server",
     "license": "MIT",
     "licenseFile": "../LICENSE",
-    "macOS": { "signingIdentity": "-" },
+    "macOS": {
+      "signingIdentity": "-",
+      "dmg": {
+        "background": "../assets/dmg/background.png",
+        "windowSize": { "width": 660, "height": 400 },
+        "appPosition": { "x": 180, "y": 170 },
+        "applicationFolderPosition": { "x": 480, "y": 170 }
+      }
+    },
     "windows": {
-      "nsis": { "installMode": "both" }
+      "nsis": { "installMode": "currentUser" }
     }
   }
 }

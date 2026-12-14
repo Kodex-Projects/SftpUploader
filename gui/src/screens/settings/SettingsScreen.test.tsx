@@ -62,7 +62,7 @@ describe("the Settings screen", () => {
   it("shows locked settings as not editable", async () => {
     await openSettings();
     await userOpensMore();
-    const parallel = screen.getByLabelText("upload.max_parallel_uploads");
+    const parallel = screen.getByLabelText("Parallel uploads");
     expect(parallel).toBeDisabled();
     expect(screen.getByText("locked by SFTPUPLOADER_UPLOAD__MAX_PARALLEL_UPLOADS")).toBeInTheDocument();
   });
@@ -277,6 +277,44 @@ describe("the Settings screen", () => {
     expect(backend.callsOf("diagnostics_preview")).toHaveLength(1);
     await user.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+});
+
+describe("setting names", () => {
+  it("are plain words, grouped by section, with the config key on hover", async () => {
+    const { user } = await openSettings();
+    await user.click(screen.getByText("More settings"));
+
+    const upload = screen.getByRole("group", { name: "Upload and verification" });
+    expect(within(upload).getByLabelText("Parallel uploads")).toBeInTheDocument();
+    expect(within(upload).getByLabelText("Verify after upload")).toBeInTheDocument();
+    expect(within(screen.getByRole("group", { name: "Retries" })).getByLabelText("Attempts per file")).toBeInTheDocument();
+    expect(screen.getByText("Parallel uploads")).toHaveAttribute("title", "In config.toml: upload.max_parallel_uploads");
+    // No raw key is shown as a label anywhere.
+    for (const label of document.querySelectorAll("label")) {
+      expect(label.textContent).not.toMatch(/^[a-z]+\.[a-z_]+$/);
+    }
+  });
+
+  it("a key without a label still reads as words", async () => {
+    const { readable } = await import("./fields");
+    expect(readable("sftp.some_new_limit_seconds")).toBe("Some new limit (s)");
+    expect(readable("source[a].scan.keep_days")).toBe("Keep (days)");
+  });
+});
+
+describe("the Data Directory", () => {
+  it("can be created from Settings when it is missing", async () => {
+    const app = await renderApp();
+    app.backend.settings.view = { ...app.backend.settings.view, dataDirExists: false };
+    await app.user.click(within(screen.getByRole("navigation")).getByRole("button", { name: "Settings" }));
+    const notice = await screen.findByRole("group", { name: "Data Directory" });
+    expect(notice).toHaveTextContent("/srv/sftpuploader");
+
+    await app.user.click(within(notice).getByRole("button", { name: "Create Data Directory" }));
+
+    expect(await screen.findByText(/Created the Data Directory \/srv\/sftpuploader/)).toBeInTheDocument();
+    await waitFor(() => expect(screen.queryByRole("group", { name: "Data Directory" })).not.toBeInTheDocument());
   });
 });
 

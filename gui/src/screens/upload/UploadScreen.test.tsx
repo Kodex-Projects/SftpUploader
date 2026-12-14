@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from "@testing-library/react";
 import { renderApp } from "../../test/render";
 import * as fixtures from "../../ipc/mock/fixtures";
+import { MockBackend } from "../../ipc/mock/backend";
 
 const sourcesCard = () => screen.getByRole("group", { name: "Sources" });
 const fileTable = () => screen.getByRole("table", { name: "Files" });
@@ -203,5 +204,31 @@ describe("configuration problems", () => {
 
     expect(screen.getByText(/sftp\.host/)).toBeInTheDocument();
     expect(screen.getByText(/no Data Directory/i)).toBeInTheDocument();
+  });
+
+  it("creates a missing Data Directory from the button", async () => {
+    const { backend, user } = await renderApp({ view: fixtures.uploadView({ dataDirReady: false }) });
+    const notice = screen.getByRole("group", { name: "Data Directory" });
+
+    await user.click(within(notice).getByRole("button", { name: "Create Data Directory" }));
+
+    expect(backend.callsOf("init_data_dir")).toHaveLength(1);
+    expect(await screen.findByText(/Created the Data Directory \/srv\/sftpuploader, shared with group staff/)).toBeInTheDocument();
+    expect(screen.getByText(/Wrote the Machine Config \/srv\/sftpuploader\/config\.toml/)).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "Data Directory" })).not.toBeInTheDocument();
+  });
+
+  it("says what an administrator runs when this account cannot create it", async () => {
+    const backend = new MockBackend({ view: fixtures.uploadView({ dataDirReady: false }) });
+    backend.initDataDirError = {
+      code: "io",
+      message: "cannot create /var/lib/sftpuploader: Permission denied. An administrator can create it with `sftpuploader --init-data-dir`.",
+    };
+    const { user } = await renderApp(backend);
+
+    await user.click(screen.getByRole("button", { name: "Create Data Directory" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("sftpuploader --init-data-dir");
+    expect(screen.getByRole("group", { name: "Data Directory" })).toBeInTheDocument();
   });
 });

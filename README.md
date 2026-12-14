@@ -16,7 +16,7 @@ Release builds are on the GitHub Releases page:
 | Command line, Linux x64 / arm64 (static) | `sftpuploader-<version>-linux-x64.tar.gz`, `sftpuploader-<version>-linux-arm64.tar.gz` |
 | Command line, macOS Apple Silicon | `sftpuploader-<version>-macos-arm64.tar.gz` |
 | Command line, Windows x64 | `sftpuploader-<version>-windows-x64.zip` |
-| Desktop app, Windows x64 | `SftpUploader_<version>_x64-setup.exe` (installs per user by default) |
+| Desktop app, Windows x64 | `SftpUploader_<version>_x64-setup.exe` (installs for the current account, no administrator rights needed) |
 | Desktop app, macOS Apple Silicon | `SftpUploader_<version>_aarch64.dmg` |
 | Desktop app, Linux x64 | `SftpUploader_<version>_amd64.AppImage`, `SftpUploader_<version>_amd64.deb` |
 
@@ -27,7 +27,7 @@ Versions are CalVer `YYYY.M.MICRO` (for example `2026.12.0`). `sftpuploader --ve
 ## Getting started
 
 ```sh
-sftpuploader --init-data-dir          # once, as an administrator: the shared Data Directory
+sftpuploader --init-data-dir          # once, as an administrator: the shared Data Directory (or Create Data Directory in the app)
 sftpuploader --validate-config        # check config.toml
 sftpuploader --set-secret <name>      # store a password or key passphrase
 sftpuploader --headless --dry-run     # see what a Run would do

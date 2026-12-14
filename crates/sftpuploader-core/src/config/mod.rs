@@ -379,6 +379,14 @@ impl Default for ManifestConfig {
 #[serde(deny_unknown_fields, default)]
 pub struct UploadConfig {
     pub max_parallel_uploads: u32,
+    /// Fewer parallel uploads while the server struggles: one less each
+    /// time the upload speed falls `adaptive_slowdown_percent` below the
+    /// speed seen before, or a connection drops or an upload fails in a way
+    /// a retry could fix, down to `min_parallel_uploads`; one more again
+    /// once it recovers.
+    pub adaptive_parallel_uploads: bool,
+    pub min_parallel_uploads: u32,
+    pub adaptive_slowdown_percent: u32,
     pub verify_after_upload: Verification,
     pub rehash_all: bool,
     pub verify_remote: Verification,
@@ -392,6 +400,9 @@ impl Default for UploadConfig {
     fn default() -> Self {
         Self {
             max_parallel_uploads: 3,
+            adaptive_parallel_uploads: false,
+            min_parallel_uploads: 1,
+            adaptive_slowdown_percent: 50,
             verify_after_upload: Verification::Off,
             rehash_all: false,
             verify_remote: Verification::Off,

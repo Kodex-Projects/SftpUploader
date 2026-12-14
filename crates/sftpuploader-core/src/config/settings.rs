@@ -282,6 +282,9 @@ pub static SETTINGS: &[Setting] = &[
     s("manifest.in_progress_suffix", Kind::String),
     // [upload]
     s("upload.max_parallel_uploads", int(1, U32)),
+    s("upload.adaptive_parallel_uploads", Kind::Bool),
+    s("upload.min_parallel_uploads", int(1, U32)),
+    s("upload.adaptive_slowdown_percent", int(1, 90)),
     s("upload.verify_after_upload", VERIFICATION),
     s("upload.rehash_all", Kind::Bool),
     s("upload.verify_remote", VERIFICATION),

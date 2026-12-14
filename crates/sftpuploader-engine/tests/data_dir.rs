@@ -96,3 +96,13 @@ fn init_creates_the_directory_on_windows() {
     init_data_dir(&dir, None).expect("init");
     assert!(dir.is_dir());
 }
+
+#[test]
+fn the_access_group_is_described_for_people() {
+    use sftpuploader_engine::data_dir::describe_access_group;
+    assert_eq!(describe_access_group("staff"), "group staff");
+    assert_eq!(
+        describe_access_group("*S-1-5-32-545"),
+        "every account on this computer"
+    );
+}

@@ -420,8 +420,9 @@ pub fn init_data_dir(inputs: &ConfigInputs, stdout: &mut dyn Write, stderr: &mut
         Ok(()) => {
             let _ = writeln!(
                 stdout,
-                "Data Directory ready: {} (shared with group {group})",
-                dir.display()
+                "Data Directory ready: {} (shared with {})",
+                dir.display(),
+                data_dir::describe_access_group(group)
             );
             ExitCode::Ok.code()
         }

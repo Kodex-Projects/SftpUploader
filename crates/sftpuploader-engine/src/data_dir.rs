@@ -209,12 +209,26 @@ pub(crate) fn share_file(path: &Path) {
 /// account), `users` on Linux, the built-in Users group on Windows.
 pub fn default_access_group() -> &'static str {
     if cfg!(windows) {
-        // BUILTIN\Users by SID, independent of the display language.
-        "*S-1-5-32-545"
+        WINDOWS_USERS
     } else if cfg!(target_os = "macos") {
         "staff"
     } else {
         "users"
+    }
+}
+
+/// BUILTIN\Users by SID (as `icacls` takes it), independent of the display
+/// language.
+const WINDOWS_USERS: &str = "*S-1-5-32-545";
+
+/// Who a Data Directory shared with `group` is shared with, for people:
+/// `group staff`, or `every account on this computer` for the Windows
+/// Users group (whose name is a SID).
+pub fn describe_access_group(group: &str) -> String {
+    if group.eq_ignore_ascii_case(WINDOWS_USERS) {
+        "every account on this computer".to_owned()
+    } else {
+        format!("group {group}")
     }
 }
 

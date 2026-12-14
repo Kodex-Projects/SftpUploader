@@ -94,7 +94,7 @@ fn the_release_checklist_covers_the_spec_items() {
         // Windows.
         "SmartScreen",
         "per user",
-        "per machine",
+        "no UAC prompt",
         "uninstall",
         // Linux.
         "AppImage",

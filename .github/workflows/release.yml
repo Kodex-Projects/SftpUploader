@@ -241,8 +241,8 @@ jobs:
           path: dist/*
           if-no-files-found: error
 
-  # The desktop app, built natively on each OS: NSIS installer (per user by
-  # default), macOS arm64 .dmg (app ad-hoc signed through
+  # The desktop app, built natively on each OS: NSIS installer (per user,
+  # no administrator prompt), macOS arm64 .dmg (app ad-hoc signed through
   # bundle.macOS.signingIdentity "-"), AppImage and .deb (on the older
   # Ubuntu so the glibc requirement stays low). Icons come from assets/icon.
   gui:

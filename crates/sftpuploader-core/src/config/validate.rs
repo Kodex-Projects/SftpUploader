@@ -610,6 +610,14 @@ pub(crate) fn check_merged(config: &Config, out: &mut Vec<Problem>) {
             .suggest("for example `sha256sum -- {path}`"),
         );
     }
+    if config.upload.adaptive_parallel_uploads
+        && config.upload.min_parallel_uploads > config.upload.max_parallel_uploads
+    {
+        out.push(Problem::warning(
+            "upload.min_parallel_uploads",
+            "is larger than `upload.max_parallel_uploads`, so the number of parallel uploads never changes",
+        ));
+    }
     if config.retry.base_delay_seconds > config.retry.max_delay_seconds {
         out.push(Problem::warning(
             "retry.base_delay_seconds",

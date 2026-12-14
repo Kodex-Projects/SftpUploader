@@ -29,6 +29,7 @@ A release is CalVer `vYYYY.M.MICRO` (month unpadded, MICRO counts releases in th
 
 Do this on macOS Sequoia (15) or later **and** on one older version (macOS 14). Download through a browser so the files get the quarantine flag.
 
+- [ ] The `.dmg` window, in light and in dark mode: the background with the arrow, the app and the Applications link side by side with readable labels, nothing above them, and no `.VolumeIcon.icns` or `.background` in the window even with hidden files shown (Cmd+Shift+.).
 - [ ] App: open the `.dmg`, copy SftpUploader to Applications, open it: blocked. System Settings, Privacy & Security, **Open Anyway**, password, **Open**: the app starts; later launches open directly. `codesign -dv /Applications/SftpUploader.app` shows `Signature=adhoc`.
 - [ ] On macOS 14: Control-click, Open also works.
 - [ ] CLI: extract the archive, run `./sftpuploader --version` in Terminal. Note whether it is blocked; then check both remedies: `xattr -d com.apple.quarantine sftpuploader`, and Privacy & Security, **Open Anyway**. Check that `curl -LO` or `gh release download` downloads run without a prompt.
@@ -38,11 +39,11 @@ Do this on macOS Sequoia (15) or later **and** on one older version (macOS 14). 
 ## 5. Windows (clean Windows 11 x64, no developer tools)
 
 - [ ] SmartScreen: download the installer and the CLI zip through a browser. "Windows protected your PC" appears; **More info** shows an unknown publisher; **Run anyway** works. Text matches `docs/first-launch.md`.
-The installer asks whether to install for the current user (the default choice, under `%LOCALAPPDATA%\Programs`) or for all users (Program Files). Tauri's NSIS "both" mode asks for administrator approval in either case.
+The installer installs for the current account only, under `%LOCALAPPDATA%\Programs`, and never asks for administrator approval (Tauri's NSIS `currentUser` mode). Each account that uses the app installs its own copy.
 
-- [ ] NSIS install per user: install, launch from the Start menu, run, uninstall from Settings, Apps; nothing left under `%LOCALAPPDATA%\Programs`.
-- [ ] NSIS install per machine: install into Program Files, launch as a second user, run, uninstall.
-- [ ] Neither install creates the Data Directory.
+- [ ] NSIS install per user, as an administrator account and as a standard account: no UAC prompt at any point; install, launch from the Start menu, run, uninstall from Settings, Apps; nothing left under `%LOCALAPPDATA%\Programs`.
+- [ ] A second account installs its own copy and uses the same Data Directory.
+- [ ] The install does not create the Data Directory.
 - [ ] Scheduler: `sftpuploader print-scheduler-sample task-scheduler > sftpuploader-task.xml`, import with `schtasks /Create /TN SftpUploader /XML sftpuploader-task.xml` (try both a UTF-8 and a UTF-16 save), run it once, delete it. Run the PowerShell wrapper `sftpuploader-run.ps1` from `print-scheduler-sample wrapper`.
 
 ## 6. Linux (clean desktop distribution, for example the current Ubuntu LTS)

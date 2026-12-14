@@ -955,6 +955,64 @@ fn writable(path: &Path, exists: bool) -> bool {
     }
 }
 
+/// The text of a new Machine Config: the schema version, every table with
+/// its defaults commented out (so a later release's defaults still apply
+/// until someone sets a value) and a commented Source example.
+pub fn default_machine_config() -> String {
+    let defaults = toml::to_string(&Config::default()).unwrap_or_default();
+    let mut text = format!(
+        "# SftpUploader Machine Config, shared by every account using this Data Directory.\n\
+         # The commented values are the defaults: uncomment a line to change it.\n\
+         # Settings saved from the app or the terminal UI are written here.\n\
+         schema_version = {SCHEMA_VERSION}\n"
+    );
+    for line in defaults.lines() {
+        // Empty lists (Sources, ignore lists, rules) say nothing useful.
+        if line.ends_with("= []") {
+            continue;
+        }
+        if line.is_empty() || line.starts_with('[') {
+            text.push_str(line);
+        } else {
+            text.push_str("# ");
+            text.push_str(line);
+        }
+        text.push('\n');
+    }
+    text.push_str(
+        "\n# A Source: a local folder (or `type = \"s3\"` with a bucket) to upload from.\n\
+         # [[source]]\n\
+         # name = \"instrument\"\n\
+         # directory = \"/path/to/data\"\n\
+         # remote_path = \"instrument\"\n",
+    );
+    text
+}
+
+/// Writes [`default_machine_config`] to `path` when there is no file there.
+/// Ok(true) when it was created, Ok(false) when a file exists. The folder
+/// (the Data Directory) must exist: it is never created here.
+pub fn create_machine_config(path: &Path) -> std::io::Result<bool> {
+    let mut file = match std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(path)
+    {
+        Ok(file) => file,
+        Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => return Ok(false),
+        Err(e) => return Err(e),
+    };
+    let written = file
+        .write_all(default_machine_config().as_bytes())
+        .and_then(|()| file.sync_all());
+    if let Err(e) = written {
+        drop(file);
+        let _ = std::fs::remove_file(path);
+        return Err(e);
+    }
+    Ok(true)
+}
+
 /// Writes `text` to a temp file beside `path`, copies the old file's
 /// permissions and renames it over `path`. Creates the folder if needed.
 fn write_atomically(path: &Path, text: &str) -> std::io::Result<()> {

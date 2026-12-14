@@ -96,6 +96,8 @@ export class MockBackend {
   startError: AppError | null = null;
   /** `list_runs` rejects with this error. */
   historyError: AppError | null = null;
+  /** `init_data_dir` rejects with this error (no rights). */
+  initDataDirError: AppError | null = null;
   /** What the folder and save pickers return (null: the user cancelled). */
   dialog: { open: string | null; save: string | null } = { open: null, save: null };
   /** What `restore` streams and returns; by default the fixtures. */
@@ -180,6 +182,13 @@ export class MockBackend {
         return this.dialog.save;
       case "open_releases_page":
         return null;
+      case "init_data_dir": {
+        if (this.initDataDirError) throw this.initDataDirError;
+        this.view = { ...this.view, dataDirReady: true };
+        const path = this.settings.view.dataDir ?? this.view.dataDir;
+        this.settings.view = { ...this.settings.view, dataDirExists: true };
+        return { path, group: "staff", sharedWith: "group staff", machineConfig: `${path}/config.toml` };
+      }
       default: {
         const answer = this.settings.handle(cmd, args);
         if (answer !== NOT_MINE) return answer;

@@ -7,7 +7,9 @@ import { Tip } from "../../ui/Tip";
 import type { Draft } from "./draft";
 import { itemsKey, itemsOf, revert, setItems, setValue, valueOf } from "./draft";
 
-/** Friendly labels for the common settings; others show their key. */
+/** The label of every setting; a key missing here gets a readable form
+ * of its last part ({@link labelOf}). The section ({@link SECTIONS}) says
+ * which group it belongs to, so labels do not repeat it. */
 export const LABELS: Record<string, string> = {
   "sftp.host": "Host",
   "sftp.port": "Port",
@@ -17,6 +19,10 @@ export const LABELS: Record<string, string> = {
   "sftp.host_key_fingerprint": "Host key fingerprint",
   "sftp.remote_root": "Remote root",
   "sftp.key_exchange": "Key exchange",
+  "sftp.remote_access": "Remote access",
+  "sftp.upload_strategy": "Upload strategy",
+  "sftp.connect_timeout_seconds": "Connect timeout (s)",
+  "sftp.keep_alive_seconds": "Keep-alive interval (s)",
   "logging.level": "Log file level",
   "logging.directory": "Log folder",
   "logging.retain_days": "Keep logs (days)",
@@ -37,6 +43,41 @@ export const LABELS: Record<string, string> = {
   prefix: "Prefix",
   region: "Region",
   force_path_style: "Path-style addressing",
+  follow_symlinks: "Follow symbolic links",
+  "ignore.use_defaults": "Ignore common junk files",
+  "archive.staging_path": "Staging folder",
+  "archive.max_parallel_builds": "Parallel Archive builds",
+  "archive.min_free_space_bytes": "Minimum free space (bytes)",
+  "archive.warn_above_bytes": "Warn above Archive size (bytes)",
+  "archive.rules": "Archive rules (legacy)",
+  "manifest.json_name": "Manifest file name",
+  "manifest.flat_name": "Checksum list file name",
+  "manifest.write_flat": "Write a checksum list",
+  "manifest.in_progress_suffix": "In-progress suffix",
+  "upload.max_parallel_uploads": "Parallel uploads",
+  "upload.adaptive_parallel_uploads": "Fewer when the server struggles",
+  "upload.min_parallel_uploads": "Fewest parallel uploads",
+  "upload.adaptive_slowdown_percent": "Speed drop that reduces them (%)",
+  "upload.verify_after_upload": "Verify after upload",
+  "upload.rehash_all": "Always hash same-size files",
+  "upload.verify_remote": "Check unchanged files on the server",
+  "upload.verify_command": "Server hash command",
+  "upload.verify_timeout_seconds": "Verify timeout (s)",
+  "upload.move_failures_are_errors": "Failed moves fail the Run",
+  "plan.large_file_warn_mib": "Large file warning (MiB)",
+  "retry.max_attempts": "Attempts per file",
+  "retry.base_delay_seconds": "First retry delay (s)",
+  "retry.max_delay_seconds": "Longest retry delay (s)",
+  "state.path": "Data Directory",
+  "state.access_group": "Access group",
+  "state.run_files_retention_days": "Keep Run file lists (days)",
+  "state.missing_retention_days": "Forget Missing files after (days)",
+  "state.heartbeat_seconds": "Heartbeat interval (s)",
+  "state.stale_after_seconds": "Abandoned after (s)",
+  "state.cancel_poll_seconds": "Cancel check interval (s)",
+  "report.directory": "Report folder",
+  "report.format": "Report format",
+  "report.file_name_pattern": "Report file name",
   "ignore.files": "Ignore files",
   "ignore.patterns": "Ignore patterns",
   "scan.min_file_age_seconds": "Minimum file age (s)",
@@ -45,7 +86,36 @@ export const LABELS: Record<string, string> = {
   "after_upload.on_failure": "After failure",
 };
 
+/** The heading of each settings group, by the first part of its key. */
+export const SECTIONS: Record<string, string> = {
+  sftp: "Destination",
+  logging: "Logs",
+  ui: "Window",
+  ignore: "Ignored files",
+  archive: "Archives",
+  scan: "Scanning",
+  manifest: "Manifest",
+  upload: "Upload and verification",
+  plan: "Dry Run plan",
+  retry: "Retries",
+  state: "Data Directory and Run History",
+  report: "Run reports",
+};
+
 export const HELP: Record<string, string> = {
+  "sftp.remote_access":
+    "Whether a Run may read the server to verify uploads. auto: read, and if the server refuses, go on write-only for the rest of the Run. read_write: always read. write_only: never read; verification is skipped and the Upload State is trusted.",
+  "sftp.upload_strategy":
+    "part_then_rename: upload to <name>.part, then rename it over the final name, so nobody sees half a file. direct: write the final name at once.",
+  "upload.max_parallel_uploads": "How many files upload at once, each over its own connection.",
+  "upload.adaptive_parallel_uploads":
+    "Protects a busy server: one file fewer uploads at once (down to the fewest) when the total upload speed falls well below what it was, or at once when the server drops a connection or an upload fails in a way a retry could fix. One more again once a minute has passed without failures and each upload is about as fast as before. Each reduction is noted in the Run log.",
+  "upload.min_parallel_uploads": "With fewer when the server struggles: never fewer than this many files at once.",
+  "upload.adaptive_slowdown_percent":
+    "How far below the recent speed the total upload speed must fall, over 10 seconds, before one file fewer uploads at once.",
+  "upload.verify_remote": "Before skipping a file the Upload State calls unchanged, check that the server still has it.",
+  "upload.rehash_all": "Hash every file whose size is unchanged, even when its modified time is too (slower, catches silent changes).",
+  "state.missing_retention_days": "How long the Upload State remembers a file no longer in its Source; one that comes back sooner is not uploaded again unless it changed.",
   "sftp.key_exchange":
     "prefer: post-quantum key exchange when the server offers it, classical otherwise (logged). require: refuse servers without it. classical: never ask for it.",
   "sftp.host_key_fingerprint": "The server's pinned host key (SHA-256 or MD5). Empty: the first Run that connects asks.",
@@ -150,7 +220,36 @@ function MoveControl(props: { id: string; label: string; value: Value; s3: boole
 export const rel = (key: string) => key.replace(/^source\[[^\]]*\]\./, "");
 
 export function labelOf(key: string): string {
-  return LABELS[key] ?? LABELS[rel(key)] ?? key;
+  return LABELS[key] ?? LABELS[rel(key)] ?? readable(key);
+}
+
+const UNITS: [RegExp, string][] = [
+  [/_seconds$/, " (s)"],
+  [/_days$/, " (days)"],
+  [/_bytes$/, " (bytes)"],
+  [/_mib$/, " (MiB)"],
+];
+
+/** A key without a label, readable: `sftp.some_new_limit_seconds` ->
+ * `Some new limit (s)` (its section heading names the group). */
+export function readable(key: string): string {
+  let last = rel(key).split(".").pop() ?? key;
+  let unit = "";
+  for (const [re, text] of UNITS) {
+    if (re.test(last)) {
+      last = last.replace(re, "");
+      unit = text;
+      break;
+    }
+  }
+  const words = last.replace(/_/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1) + unit;
+}
+
+/** The heading of a key's group: `retry.max_attempts` -> `Retries`. */
+export function sectionOf(key: string): string {
+  const first = key.split(".")[0];
+  return SECTIONS[first] ?? readable(first);
 }
 
 const show = (v: Value): string => (v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v));
@@ -230,7 +329,9 @@ export function SettingField({ setting, draft, onDraft, source, choices, sourceT
   return (
     <div className="field">
       <span>
-        <label htmlFor={id}>{labelOf(setting.key)}</label>
+        <label htmlFor={id} title={`In config.toml: ${setting.key}`}>
+          {labelOf(setting.key)}
+        </label>
         {help && <Tip text={help} />}
       </span>
       <span className="control">

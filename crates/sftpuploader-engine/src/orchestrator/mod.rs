@@ -13,6 +13,7 @@
 //! History, prunes old history, skips files already delivered unchanged and
 //! records what it delivers. Without one every file is uploaded.
 
+mod adaptive;
 mod moves;
 mod plan;
 mod publish;
@@ -20,7 +21,7 @@ mod transfer;
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -75,6 +76,10 @@ struct Run {
     /// `upload.move_failures_are_errors` is set: exit 1 even without
     /// failed files.
     other_failure: AtomicBool,
+    /// Upload attempts that failed in a way another attempt could fix, and
+    /// sessions that could not be opened again: a struggling server
+    /// (`upload.adaptive_parallel_uploads`).
+    server_trouble: AtomicU64,
     /// Write-only Access: whether this Run still reads the server.
     access: Mutex<AccessPolicy>,
     /// In-flight files of ended Runs, to clean up once connected.
@@ -167,6 +172,7 @@ pub(crate) async fn run(
         ctx,
         totals: Mutex::new(Totals::default()),
         other_failure: AtomicBool::new(false),
+        server_trouble: AtomicU64::new(0),
         leftovers: Vec::new(),
         watch: None,
         sources: HashMap::new(),
@@ -496,7 +502,7 @@ impl Run {
         let mut session = self.connect().await?;
         self.report_key_exchange(session.as_ref());
         self.clean_leftovers(session.as_mut()).await;
-        let mut workers = Workers::new(session, self.config.upload.max_parallel_uploads);
+        let mut workers = Workers::new(session, &self.config.upload);
 
         for (config, source) in sources {
             self.check_cancelled()?;
@@ -615,11 +621,13 @@ impl Run {
             }
         }
         let held = self.too_recent(config, &files, &packaging);
-        let loose: Vec<SourceFile> = packaging
+        // References, not copies: a Source can hold hundreds of thousands
+        // of files (the scale tier's heap targets).
+        let loose: Vec<&SourceFile> = packaging
             .as_is
             .iter()
             .filter(|&&i| !held.files.contains(&i))
-            .map(|&i| files[i].clone())
+            .map(|&i| &files[i])
             .collect();
         let (plans, known) = self
             .plan(name, &remote_dir, source, &loose, &wanted)
@@ -646,6 +654,7 @@ impl Run {
             .await?;
         let mut items: Vec<Item> = loose
             .iter()
+            .copied()
             .zip(plans)
             .map(|(file, plan)| Item::File(file, plan))
             .chain(
@@ -689,12 +698,6 @@ impl Run {
             ),
         });
         self.meter.add_planned(count, bytes);
-        // The plain files this Run decides on (Archive members never move).
-        let decided: Vec<String> = loose
-            .iter()
-            .map(|f| f.relative_path.clone())
-            .filter(|p| wanted(p))
-            .collect();
 
         self.phase(Phase::Uploading, Some(name));
         let marker = self
@@ -734,9 +737,13 @@ impl Run {
         if let Some(marker) = marker {
             self.clear_in_progress(name, &marker, workers.main()).await;
         }
+        // The plain files this Run decided on (Archive members never move),
+        // collected only now that the Manifest is written.
         let failed: HashSet<&str> = content_failures.iter().map(String::as_str).collect();
-        let (failed, delivered): (Vec<String>, Vec<String>) = decided
-            .into_iter()
+        let (failed, delivered): (Vec<String>, Vec<String>) = loose
+            .iter()
+            .map(|f| f.relative_path.clone())
+            .filter(|p| wanted(p))
             .partition(|p| failed.contains(p.as_str()));
         self.move_files(name, &remote_dir, source, &moves, &delivered, &failed)
             .await;

@@ -168,6 +168,24 @@ const GLOBAL: &[(&str, &str, &str, &str)] = &[
         "8",
     ),
     (
+        "upload.adaptive_parallel_uploads",
+        "SFTPUPLOADER_UPLOAD__ADAPTIVE_PARALLEL_UPLOADS",
+        "true",
+        "true",
+    ),
+    (
+        "upload.min_parallel_uploads",
+        "SFTPUPLOADER_UPLOAD__MIN_PARALLEL_UPLOADS",
+        "2",
+        "2",
+    ),
+    (
+        "upload.adaptive_slowdown_percent",
+        "SFTPUPLOADER_UPLOAD__ADAPTIVE_SLOWDOWN_PERCENT",
+        "40",
+        "40",
+    ),
+    (
         "upload.verify_after_upload",
         "SFTPUPLOADER_UPLOAD__VERIFY_AFTER_UPLOAD",
         "read_back",

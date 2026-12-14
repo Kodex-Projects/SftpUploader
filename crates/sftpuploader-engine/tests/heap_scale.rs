@@ -1,6 +1,7 @@
 //! Heap targets of a Run over a large Source (docs/spec/delivery.md, scale
 //! tier; docs/spec/state-secrets-config.md): the engine holds at or below
-//! about 1.5 KB per file, an incremental Run costs about 1,400 bytes per file,
+//! about 1.5 KB per file, an incremental Run costs at most 1,100 bytes per file
+//! (tighter than the .NET 1,400 since the planning holds no per-file copies),
 //! and the Manifest of a 100,000-file Source is streamed within about 20 MB.
 //!
 //! Heap is measured by a counting global allocator; the Source and Remote are
@@ -240,7 +241,7 @@ async fn a_first_run_holds_at_most_about_1_5_kb_per_file() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn an_incremental_run_costs_about_1_400_bytes_per_file() {
+async fn an_incremental_run_costs_at_most_1_100_bytes_per_file() {
     let _serial = SERIAL.lock().await;
     let w = world(NullRemote::default());
     let (first, _) = measured_run(&w.engine).await;
@@ -252,7 +253,7 @@ async fn an_incremental_run_costs_about_1_400_bytes_per_file() {
     assert_eq!(second.totals.skipped, FILES as u64);
     eprintln!("incremental Run: {} bytes per file", per_file(peak));
     assert!(
-        per_file(peak) <= 1_400,
+        per_file(peak) <= 1_100,
         "incremental Run heap {} bytes per file (peak {peak})",
         per_file(peak)
     );

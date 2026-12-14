@@ -147,8 +147,8 @@ fn data_dir_of(config: &Config) -> Result<PathBuf, AppError> {
         Err(AppError::new(
             AppErrorCode::DataDirMissing,
             format!(
-                "no Data Directory at {}; an administrator creates it once with \
-                 `sftpuploader --init-data-dir`",
+                "no Data Directory at {}; create it with Create Data Directory in \
+                 Settings, or an administrator runs `sftpuploader --init-data-dir`",
                 data_dir.display()
             ),
         ))

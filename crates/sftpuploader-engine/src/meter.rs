@@ -125,6 +125,14 @@ impl Meter {
         self.tx.send_replace(snapshot);
     }
 
+    /// Bytes the server has acknowledged so far (finished and active
+    /// transfers) and how many transfers are uploading now.
+    pub(crate) fn uploading(&self) -> (u64, usize) {
+        let state = self.lock();
+        let active: u64 = state.active.iter().map(|a| a.acked.sample().0).sum();
+        (state.bytes_done + active, state.active.len())
+    }
+
     pub(crate) fn phase(&self, phase: Phase, source: Option<&str>) {
         {
             let mut state = self.lock();

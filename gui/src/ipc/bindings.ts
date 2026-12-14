@@ -70,6 +70,11 @@ export const commands = {
 	validateSettings: (edits: SettingsEdit_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<Problem_Serialize[]>("validate_settings", { edits }, options),
 	/** The one Save: validates the whole batch, writes it only without errors. */
 	saveSettings: (edits: SettingsEdit_Deserialize[], options?: InvokeOptions) => __TAURI_INVOKE<SaveOutcome_Serialize>("save_settings", { edits }, options),
+	/**
+	 * Creates the Data Directory (and a default Machine Config in it): the
+	 * app's `--init-data-dir`.
+	 */
+	initDataDir: (options?: InvokeOptions) => __TAURI_INVOKE<DataDirCreated_Serialize>("init_data_dir", undefined, options),
 	/** The rule editor's live pattern check: counts only, never file names. */
 	testPattern: (source: string | null, key: string | null, pattern: string, options?: InvokeOptions) => __TAURI_INVOKE<PatternCheck_Serialize>("test_pattern", { source, key, pattern }, options),
 	/** Settings' Test connection: one connection to the saved Destination. */
@@ -271,6 +276,37 @@ export type ConnectionTest_Serialize = {
 	 *  after checking it out of band.
 	 */
 	presentedHostKey: string | null,
+};
+
+/**  What [`Settings::init_data_dir`] did. */
+export type DataDirCreated = DataDirCreated_Serialize | DataDirCreated_Deserialize;
+
+/**  What [`Settings::init_data_dir`] did. */
+export type DataDirCreated_Deserialize = {
+	path: string,
+	/**  The group the directory is shared with, as configured. */
+	group: string,
+	/**
+	 *  Who it is shared with, for people: `group staff`, `every account
+	 *  on this computer`.
+	 */
+	sharedWith: string,
+	/**  The Machine Config written with the defaults; None when one existed. */
+	machineConfig?: string | null,
+};
+
+/**  What [`Settings::init_data_dir`] did. */
+export type DataDirCreated_Serialize = {
+	path: string,
+	/**  The group the directory is shared with, as configured. */
+	group: string,
+	/**
+	 *  Who it is shared with, for people: `group staff`, `every account
+	 *  on this computer`.
+	 */
+	sharedWith: string,
+	/**  The Machine Config written with the defaults; None when one existed. */
+	machineConfig: string | null,
 };
 
 /**  Files no rule selected, so they followed the Packaging Policy. */
@@ -1160,6 +1196,12 @@ export type SettingsView_Deserialize = {
 	logDir?: string | null,
 	/**  A file that cannot be edited (unreadable or not valid TOML). */
 	openError?: string | null,
+	/**
+	 *  The Data Directory the configuration selects (None when it has
+	 *  errors) and whether it exists.
+	 */
+	dataDir?: string | null,
+	dataDirExists: boolean,
 };
 
 /**  Everything the Settings screen shows. */
@@ -1176,6 +1218,12 @@ export type SettingsView_Serialize = {
 	logDir: string | null,
 	/**  A file that cannot be edited (unreadable or not valid TOML). */
 	openError: string | null,
+	/**
+	 *  The Data Directory the configuration selects (None when it has
+	 *  errors) and whether it exists.
+	 */
+	dataDir: string | null,
+	dataDirExists: boolean,
 };
 
 /**  How bad a [`Problem`] is. Errors stop a Run (exit 2); warnings do not. */

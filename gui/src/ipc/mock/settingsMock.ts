@@ -143,6 +143,8 @@ export function settingsView(): SettingsView_Serialize {
     problems: [],
     logDir: "/home/user/.local/state/sftpuploader/logs",
     openError: null,
+    dataDir: "/srv/sftpuploader",
+    dataDirExists: true,
   };
 }
 

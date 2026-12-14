@@ -5,6 +5,7 @@ import type { ScreenProps } from "../../app/screens";
 import { commands } from "../../ipc/bindings";
 import type { UploadView } from "../../ipc/bindings";
 import { asAppError, useRun } from "../../run/RunContext";
+import { CreateDataDir, describeCreated } from "../../ui/CreateDataDir";
 import { FileTable } from "./FileTable";
 import { PlanView } from "./PlanView";
 import { RunLog } from "./RunLog";
@@ -17,9 +18,11 @@ export function UploadScreen(_props: ScreenProps) {
   const [checked, setChecked] = useState<string[] | null>(null);
   const [showPlan, setShowPlan] = useState(false);
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [created, setCreated] = useState<string | null>(null);
 
+  const load = () => commands.uploadView().then(setView, (e) => setLoadError(asAppError(e).message));
   useEffect(() => {
-    commands.uploadView().then(setView, (e) => setLoadError(asAppError(e).message));
+    load();
   }, []);
 
   // Until the user changes it, the selection is every enabled Source.
@@ -34,7 +37,20 @@ export function UploadScreen(_props: ScreenProps) {
   return (
     <section>
       <h2>Upload</h2>
-      {view && <Problems view={view} />}
+      {view && (
+        <Problems
+          view={view}
+          onCreated={(c) => {
+            setCreated(describeCreated(c));
+            load();
+          }}
+        />
+      )}
+      {created && (
+        <div className="card result good" role="status">
+          {created}
+        </div>
+      )}
       {loadError && <div className="bad">Cannot read the configuration: {loadError}</div>}
       {run.error && (
         <div role="alert" className="alert">
@@ -78,16 +94,11 @@ export function UploadScreen(_props: ScreenProps) {
   );
 }
 
-function Problems({ view }: { view: UploadView }) {
+function Problems({ view, onCreated }: { view: UploadView; onCreated: Parameters<typeof CreateDataDir>[0]["onCreated"] }) {
   if (view.dataDirReady && view.problems.length === 0) return null;
   return (
     <div className="card problems">
-      {!view.dataDirReady && (
-        <div className="warnrow">
-          No Data Directory at <span className="mono">{view.dataDir}</span>. An administrator creates it once with{" "}
-          <span className="mono">sftpuploader --init-data-dir</span>.
-        </div>
-      )}
+      {!view.dataDirReady && <CreateDataDir path={view.dataDir} onCreated={onCreated} />}
       {view.problems.map((p, i) => (
         <div key={i} className={p.severity === "error" ? "bad" : "warnrow"}>
           {p.severity}: <span className="mono">{p.keyPath}</span> {p.message}

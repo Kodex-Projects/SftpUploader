@@ -51,7 +51,7 @@ impl Run {
         session: &mut dyn RemoteSession,
         name: &str,
         remote_dir: &str,
-        files: &[SourceFile],
+        files: &[&SourceFile],
         mut plans: Vec<Plan>,
         wanted: &(dyn Fn(&str) -> bool + Sync),
     ) -> Step<Vec<Plan>> {

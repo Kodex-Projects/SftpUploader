@@ -16,11 +16,12 @@ import type {
   Value,
 } from "../../ipc/bindings";
 import { asAppError } from "../../run/RunContext";
+import { CreateDataDir, describeCreated } from "../../ui/CreateDataDir";
 import { Tip } from "../../ui/Tip";
 import { DiagnosticsDialog } from "./DiagnosticsDialog";
 import type { Draft, NewSource } from "./draft";
 import { EMPTY, changeCount, toEdits, valueOf } from "./draft";
-import { SettingField, rel } from "./fields";
+import { SettingField, rel, sectionOf } from "./fields";
 import { ProfilesSection } from "./Profiles";
 import { SourceRules } from "./RulesEditor";
 import { SecretsSection } from "./Secrets";
@@ -44,6 +45,16 @@ const sourceFields = (type: string) => [
 ];
 const LOGGING = ["logging.level", "ui.log_level", "logging.format", "logging.console", "logging.retain_days", "logging.directory"];
 const HIDDEN = ["ui.theme"];
+
+/** Settings by section, in the order the sections first appear. */
+function groups(settings: SettingView_Serialize[]): [string, SettingView_Serialize[]][] {
+  const by = new Map<string, SettingView_Serialize[]>();
+  for (const s of settings) {
+    const section = sectionOf(s.key);
+    by.set(section, [...(by.get(section) ?? []), s]);
+  }
+  return [...by];
+}
 
 const WHERE: Record<Layer, string> = { default: "defaults", machine: "the Machine Config", user: "your overrides", env: "", flag: "" };
 
@@ -197,6 +208,15 @@ export function SettingsScreen(_props: ScreenProps) {
         </button>
       </div>
       {view.openError && <div className="alert">{view.openError}</div>}
+      {view.dataDir && !view.dataDirExists && (
+        <CreateDataDir
+          path={view.dataDir}
+          onCreated={(c) => {
+            report(describeCreated(c));
+            reload();
+          }}
+        />
+      )}
       <div className="note small">
         Machine Config <span className="mono">{view.machineConfigPath ?? "none"}</span> is{" "}
         <b>{view.machineConfigWritable ? "writable" : "read-only for this account"}</b>.
@@ -339,7 +359,12 @@ export function SettingsScreen(_props: ScreenProps) {
               More settings
             </h3>
           </summary>
-          <div className="fields">{rest.map((s) => field(s))}</div>
+          {groups(rest).map(([section, settings]) => (
+            <div key={section} role="group" aria-label={section}>
+              <h4>{section}</h4>
+              <div className="fields">{settings.map((s) => field(s))}</div>
+            </div>
+          ))}
         </details>
       </section>
 

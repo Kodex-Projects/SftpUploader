@@ -44,5 +44,5 @@ No extra step. Make the downloaded binary or AppImage executable (`chmod +x`) if
 
 ## After the first launch
 
-- Create the shared Data Directory once, as an administrator: `sftpuploader --init-data-dir`.
+- Create the shared Data Directory once: **Create Data Directory** in the app, or `sftpuploader --init-data-dir` as an administrator (needed where the default folder is not writable for other accounts, such as `/var/lib/sftpuploader` on Linux). It holds a Machine Config with the defaults to start from.
 - To run uploads on a schedule, see [scheduling.md](scheduling.md).

@@ -12,7 +12,9 @@ use std::sync::Mutex;
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
-use sftpuploader_core::config::edit::{EditError, PatternError, SaveError, SettingsEditor};
+use sftpuploader_core::config::edit::{
+    EditError, PatternError, SaveError, SettingsEditor, create_machine_config,
+};
 use sftpuploader_core::config::settings::{
     Kind, SETTINGS, SOURCE_SETTINGS, SettingKey, source_setting,
 };
@@ -22,6 +24,7 @@ use sftpuploader_core::config::{
 use sftpuploader_core::profile::{
     LoadedProfile, MaskPattern, Profile, ProfileError, ProfileScope, ProfileStore, check_sources,
 };
+use sftpuploader_engine::data_dir;
 use sftpuploader_engine::diagnostics::{self, Bundle, DiagnosticsContext};
 use sftpuploader_engine::logging::{LogHandle, Redactor, config_secret_names};
 use sftpuploader_engine::secrets::{LayeredSecrets, Secret, SecretState, names};
@@ -139,6 +142,24 @@ pub struct SettingsView {
     pub log_dir: Option<String>,
     /// A file that cannot be edited (unreadable or not valid TOML).
     pub open_error: Option<String>,
+    /// The Data Directory the configuration selects (None when it has
+    /// errors) and whether it exists.
+    pub data_dir: Option<String>,
+    pub data_dir_exists: bool,
+}
+
+/// What [`Settings::init_data_dir`] did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, specta::Type)]
+#[serde(rename_all = "camelCase")]
+pub struct DataDirCreated {
+    pub path: String,
+    /// The group the directory is shared with, as configured.
+    pub group: String,
+    /// Who it is shared with, for people: `group staff`, `every account
+    /// on this computer`.
+    pub shared_with: String,
+    /// The Machine Config written with the defaults; None when one existed.
+    pub machine_config: Option<String>,
 }
 
 /// A packaging profile as the editor sends and shows it.
@@ -474,6 +495,9 @@ impl Settings {
     pub fn view(&self) -> SettingsView {
         let loaded = sftpuploader_core::config::load(&self.inputs);
         let log_dir = self.log_dir.as_ref().map(|p| p.display().to_string());
+        let data_dir = loaded.config().map(Config::data_dir);
+        let data_dir_exists = data_dir.as_deref().is_some_and(Path::is_dir);
+        let data_dir = data_dir.map(|d| d.display().to_string());
         let editor = match SettingsEditor::open(&self.inputs) {
             Ok(editor) => editor,
             Err(e) => {
@@ -490,6 +514,8 @@ impl Settings {
                     problems: loaded.problems().to_vec(),
                     log_dir,
                     open_error: Some(format!("{}: {}", e.path.display(), e.message)),
+                    data_dir,
+                    data_dir_exists,
                 };
             }
         };
@@ -550,7 +576,64 @@ impl Settings {
             problems: loaded.problems().to_vec(),
             log_dir,
             open_error: None,
+            data_dir,
+            data_dir_exists,
         }
+    }
+
+    // ---- Data Directory and Machine Config ---------------------------
+
+    /// Writes a Machine Config with the defaults when there is none and its
+    /// folder (the Data Directory) exists; Some(path) when it was written.
+    /// Never for a Machine Config named with `--config`: that one has to
+    /// exist.
+    pub fn ensure_machine_config(&self) -> Result<Option<PathBuf>, AppError> {
+        let Some(path) = self.inputs.machine_config.as_deref() else {
+            return Ok(None);
+        };
+        if self.inputs.machine_config_required || !path.parent().is_some_and(Path::is_dir) {
+            return Ok(None);
+        }
+        match create_machine_config(path) {
+            Ok(true) => Ok(Some(path.to_path_buf())),
+            Ok(false) => Ok(None),
+            Err(e) => Err(io(format!("cannot create {}: {e}", path.display()))),
+        }
+    }
+
+    /// The administrator step from the app (`--init-data-dir`): creates the
+    /// Data Directory the configuration selects, shared with
+    /// `state.access_group` (else the OS default group), then the Machine
+    /// Config in it. Running it on an existing directory reapplies the
+    /// access. Without the rights (usually: not an administrator) the error
+    /// names the command an administrator runs.
+    pub fn init_data_dir(&self) -> Result<DataDirCreated, AppError> {
+        let config = sftpuploader_core::config::load(&self.inputs)
+            .into_config()
+            .map_err(|_| {
+                err(
+                    AppErrorCode::ConfigError,
+                    "the configuration has errors; fix them first",
+                )
+            })?;
+        let dir = config.data_dir();
+        let group = config
+            .state
+            .access_group
+            .clone()
+            .unwrap_or_else(|| data_dir::default_access_group().to_owned());
+        data_dir::init_data_dir(&dir, Some(&group)).map_err(|e| {
+            io(format!(
+                "{e}. An administrator can create it with `sftpuploader --init-data-dir`."
+            ))
+        })?;
+        let machine_config = self.ensure_machine_config()?;
+        Ok(DataDirCreated {
+            path: dir.display().to_string(),
+            shared_with: data_dir::describe_access_group(&group),
+            group,
+            machine_config: machine_config.map(|p| p.display().to_string()),
+        })
     }
 
     /// Applies the batch to a fresh editor. Problems of refused edits are

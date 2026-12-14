@@ -96,6 +96,9 @@ S3 secrets are supplied per Source by the Secret Store or environment (names bel
 | `manifest.write_flat` | bool | false |
 | `manifest.in_progress_suffix` | string | `.inprogress` |
 | `upload.max_parallel_uploads` | int | 3 |
+| `upload.adaptive_parallel_uploads` (new) | bool: fewer parallel uploads while the server struggles (see below) | false |
+| `upload.min_parallel_uploads` (new) | int, at least 1 | 1 |
+| `upload.adaptive_slowdown_percent` (new) | int, 1 to 90 | 50 |
 | `upload.verify_after_upload` | `off`\|`size`\|`hash`\|`read_back` | `off` |
 | `upload.rehash_all` | bool | false |
 | `upload.verify_remote` | `off`\|`size`\|`hash`\|`read_back` | `off` |
@@ -123,6 +126,8 @@ S3 secrets are supplied per Source by the Secret Store or environment (names bel
 | `logging.format` (new) | `text`\|`json` | `text` |
 | `ui.theme` | `dark`\|`light`\|`system` (GUI only) | `dark` |
 | `ui.log_level` | as `logging.level` (GUI log pane only) | `info` |
+
+**Adaptive parallel uploads** (`upload.adaptive_parallel_uploads`): the total upload speed is measured over 10-second windows in which the allowed number of uploads was running (the end of a Source, Archive builds and the pause between Sources do not count). When it is more than `adaptive_slowdown_percent` below the reference (the best recent speed, forgotten by 2 % a window), one upload fewer is allowed, down to `min_parallel_uploads`; the surplus session is closed and the Run gets a warning naming both speeds. Once each upload's speed is back within half that margin of what one upload got with all of them running, for three windows, one more is allowed again, up to `max_parallel_uploads` (logged). The window after a change is not judged. A failure reacts at once: an upload attempt that failed in a way another attempt could fix (a dropped connection, an I/O error, a damaged transfer, counted whether or not it is retried) or a session that could not be opened again for a retry allows one upload fewer, at most once per 10 seconds (uploads failing together count once), with a warning giving the Run's failure count; refusals (permission denied, not found) do not count. No upload is added back until a minute has passed without such a failure. Warnings do not change the exit code.
 
 Dropped from .NET: the raw NLog section, log level `fatal`, anything .NET-specific. `schema_version` (int) is a new top-level key.
 

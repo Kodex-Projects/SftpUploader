@@ -1,19 +1,23 @@
 //! Transfer: building Archives and uploading files and Archives over a pool
-//! of sessions (at most `upload.max_parallel_uploads` at once), each object
+//! of sessions (at most `upload.max_parallel_uploads` at once, fewer while
+//! the server is slow with `upload.adaptive_parallel_uploads`), each object
 //! retried on transient failures (`[retry]`).
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
+use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream::FuturesUnordered;
 use sftpuploader_core::archive::PlannedArchive;
-use sftpuploader_core::config::{RetryConfig, UploadStrategy, join_remote};
+use sftpuploader_core::config::{RetryConfig, UploadConfig, UploadStrategy, join_remote};
 use sftpuploader_core::manifest::{ManifestNode, Problem};
 use sftpuploader_core::run::{ExitCode, FileOutcome};
 use tokio::sync::Semaphore;
+use tokio::time::{Instant, Interval, MissedTickBehavior};
 
+use super::adaptive::{Adaptive, Change, Why, rate};
 use super::{Item, NOT_RETRIED, Plan, Run, Step};
 use crate::archives::{self, BuiltArchive, Staging};
 use crate::hashing::HashingReader;
@@ -42,15 +46,48 @@ impl Worker {
 pub(super) struct Workers {
     idle: Vec<Worker>,
     opened: usize,
+    /// Sessions the server allows (`max_parallel_uploads`, less when one
+    /// could not be opened).
     limit: usize,
+    /// `adaptive_parallel_uploads`, with the ticker of its measurements.
+    adaptive: Option<(Adaptive, Interval)>,
 }
 
 impl Workers {
-    pub(super) fn new(session: Box<dyn RemoteSession>, max_parallel_uploads: u32) -> Self {
+    pub(super) fn new(session: Box<dyn RemoteSession>, upload: &UploadConfig) -> Self {
+        let adaptive = upload.adaptive_parallel_uploads.then(|| {
+            let mut ticker = tokio::time::interval(crate::meter::TICK);
+            ticker.set_missed_tick_behavior(MissedTickBehavior::Delay);
+            let adaptive = Adaptive::new(
+                upload.min_parallel_uploads,
+                upload.max_parallel_uploads,
+                upload.adaptive_slowdown_percent,
+            );
+            (adaptive, ticker)
+        });
         Self {
             idle: vec![Worker::new(session)],
             opened: 1,
-            limit: (max_parallel_uploads as usize).max(1),
+            limit: (upload.max_parallel_uploads as usize).max(1),
+            adaptive,
+        }
+    }
+
+    /// How many uploads may run at once now.
+    fn target(&self) -> usize {
+        self.adaptive
+            .as_ref()
+            .map_or(self.limit, |(a, _)| a.limit().min(self.limit))
+    }
+
+    /// Takes a worker back; above the target its session is closed (one
+    /// always stays).
+    fn give_back(&mut self, worker: Worker) {
+        if self.opened > self.target() && self.opened > 1 {
+            drop(worker);
+            self.opened -= 1;
+        } else {
+            self.idle.push(worker);
         }
     }
 
@@ -196,14 +233,19 @@ impl Run {
                 _ => {}
             }
             self.check_cancelled()?;
-            if workers.idle.is_empty() && workers.opened < workers.limit {
+            while running.len() >= workers.target() {
+                let (worker, part) = self.next_done(&mut running, workers).await;
+                workers.give_back(worker);
+                delivered.add(part?);
+            }
+            if workers.idle.is_empty() && workers.opened < workers.target() {
                 let connecting = self.try_connect();
                 tokio::pin!(connecting);
                 let opened = loop {
                     tokio::select! {
                         opened = &mut connecting => break opened?,
                         Some((worker, part)) = running.next() => {
-                            workers.idle.push(worker);
+                            workers.give_back(worker);
                             delivered.add(part?);
                         }
                     }
@@ -222,12 +264,15 @@ impl Run {
                             ),
                         );
                         workers.limit = workers.opened;
+                        if let Some((adaptive, _)) = &mut workers.adaptive {
+                            adaptive.cap(workers.opened);
+                        }
                     }
                 }
             }
             while workers.idle.is_empty() {
-                let (worker, part) = running.next().await.expect("a busy worker");
-                workers.idle.push(worker);
+                let (worker, part) = self.next_done(&mut running, workers).await;
+                workers.give_back(worker);
                 delivered.add(part?);
             }
             let mut worker = workers.idle.pop().expect("an idle worker");
@@ -236,11 +281,73 @@ impl Run {
                 (worker, part)
             });
         }
-        while let Some((worker, part)) = running.next().await {
-            workers.idle.push(worker);
+        while !running.is_empty() {
+            let (worker, part) = self.next_done(&mut running, workers).await;
+            workers.give_back(worker);
             delivered.add(part?);
         }
         Ok(delivered)
+    }
+
+    /// Waits for the next item to finish; meanwhile, with adaptive parallel
+    /// uploads, measures the upload speed and changes the target.
+    async fn next_done<F>(
+        &self,
+        running: &mut FuturesUnordered<F>,
+        workers: &mut Workers,
+    ) -> (Worker, Step<Part>)
+    where
+        F: std::future::Future<Output = (Worker, Step<Part>)>,
+    {
+        loop {
+            let Some((adaptive, ticker)) = &mut workers.adaptive else {
+                return running.next().await.expect("a busy worker");
+            };
+            tokio::select! {
+                done = running.next() => return done.expect("a busy worker"),
+                _ = ticker.tick() => {
+                    let now = Instant::now();
+                    let trouble = self.server_trouble.load(Ordering::Relaxed);
+                    if let Some(change) = adaptive.failures(now, trouble) {
+                        self.report_change(change);
+                    }
+                    let (bytes, active) = self.meter.uploading();
+                    if let Some(change) = adaptive.observe(now, bytes, active) {
+                        self.report_change(change);
+                    }
+                }
+            }
+        }
+    }
+
+    fn report_change(&self, change: Change) {
+        match change {
+            Change::Fewer { to, why } => {
+                let at_once = format!(
+                    "uploading at most {to} file{} at once",
+                    if to == 1 { "" } else { "s" }
+                );
+                self.warn(
+                    None,
+                    match why {
+                        Why::Slower { speed, reference } => format!(
+                            "the upload speed fell to {} from {}; {at_once} until it recovers",
+                            rate(speed),
+                            rate(reference)
+                        ),
+                        Why::Failures { count } => format!(
+                            "the server dropped a connection or an upload failed ({count} so \
+                             far in this Run); {at_once} until it copes again"
+                        ),
+                    },
+                );
+            }
+            Change::More { to, speed } => tracing::info!(
+                target: "sftpuploader::run",
+                "the upload speed recovered ({}); uploading up to {to} files at once",
+                rate(speed)
+            ),
+        }
     }
 
     /// Builds (an Archive) and uploads one item that is not skipped.
@@ -431,6 +538,7 @@ impl Run {
                     return Ok(self.succeed(job, item, uploaded, upload_time));
                 }
                 Err(e) if e.transient && attempt < attempts => {
+                    self.server_trouble.fetch_add(1, Ordering::Relaxed);
                     self.meter.abandon(transfer);
                     let delay = backoff(&self.config.retry, attempt);
                     self.warn(
@@ -447,13 +555,20 @@ impl Run {
                         _ = tokio::time::sleep(delay) => {}
                     }
                     // The failure may have broken the session.
-                    if let Ok(Ok(session)) = self.try_connect().await {
-                        *worker = Worker::new(session);
+                    match self.try_connect().await {
+                        Ok(Ok(session)) => *worker = Worker::new(session),
+                        Ok(Err(_)) => {
+                            self.server_trouble.fetch_add(1, Ordering::Relaxed);
+                        }
+                        Err(_) => {}
                     }
                     attempt += 1;
                     self.file_event(name, path, FileOutcome::Uploading, None);
                 }
                 Err(e) => {
+                    if e.transient {
+                        self.server_trouble.fetch_add(1, Ordering::Relaxed);
+                    }
                     self.meter.end(transfer, 0);
                     return Ok(self.fail_item(job, item, e.reason));
                 }
